@@ -1,7 +1,7 @@
 {
   "name": "pasarku",
   "private": true,
-  "version": "4.0.0",
+  "version": "5.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,7 +11,10 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",
+    "gsap": "^3.15.1",
+    "lenis": "^1.3.30",
     "lucide-react": "^0.460.0",
+    "motion": "^12.40.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

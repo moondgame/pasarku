@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pasarku-shell-v4';
+const CACHE_NAME = 'pasarku-shell-v5';
 const SHELL_ASSETS = ['/', '/index.html', '/favicon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -20,7 +20,6 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  // JANGAN PERNAH cache endpoint API, auth, atau data sensitif pihak ketiga
   if (url.pathname.startsWith('/api/') || url.hostname.endsWith('.supabase.co')) {
     return;
   }

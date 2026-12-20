@@ -6,11 +6,11 @@ export default function Footer({ onOpenLegal, onOpenSeller, onOpenChat }) {
     <footer className="footer">
       <div className="footer-inner">
         <div>
-          <h4 style={{ color: 'var(--accent)', fontSize: 16 }}>Pasarku v4</h4>
+          <h4 className="footer-brand">Pasarku v5</h4>
           <p>
-            Marketplace modern dengan perbandingan harga antar toko, proteksi pembeli 100%, validasi transaksi server, serta header keamanan web penuh.
+            Marketplace modern bertema Material You dengan perbandingan harga antar toko, animasi halus, proteksi pembeli 100%, validasi transaksi server, dan header keamanan web penuh.
           </p>
-          <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
             <span className="tag tag-soft"><ShieldCheck size={11} /> HTTPS / HSTS</span>
             <span className="tag tag-soft"><Lock size={11} /> CSP + Anti-XSS</span>
           </div>
@@ -44,7 +44,7 @@ export default function Footer({ onOpenLegal, onOpenSeller, onOpenChat }) {
             <span className="pay-chip">COD</span>
             <span className="pay-chip">Visa / Master</span>
           </div>
-          <div className="pay-chips">
+          <div className="pay-chips" style={{ marginTop: 8 }}>
             <span className="pay-chip">JNE</span>
             <span className="pay-chip">J&amp;T</span>
             <span className="pay-chip">SiCepat</span>
@@ -53,8 +53,7 @@ export default function Footer({ onOpenLegal, onOpenSeller, onOpenChat }) {
         </div>
       </div>
       <div className="footer-bottom">
-        <span>© 2026 Pasarku. Seluruh hak cipta dilindungi.</span>
-        <span>Security policy: /.well-known/security.txt</span>
+        <span>&copy; 2026 Pasarku v5 — Material You &amp; Kinetic Edition.</span>
       </div>
     </footer>
   );

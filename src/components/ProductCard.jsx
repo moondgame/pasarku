@@ -1,5 +1,6 @@
-import React from 'react';
-import { Heart, MapPin, ShieldCheck, Star, Scale, ShoppingCart } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { motion } from 'motion/react';
+import { Heart, MapPin, ShieldCheck, Star, Scale, ShoppingCart, Check } from 'lucide-react';
 import { formatRupiah } from '../utils/format.js';
 import { sanitizeImageUrl } from '../utils/security.js';
 
@@ -13,6 +14,14 @@ export default function ProductCard({
   onQuickAdd,
   showFlashProgress,
 }) {
+  const [justAdded, setJustAdded] = useState(false);
+
+  useEffect(() => {
+    if (!justAdded) return undefined;
+    const t = setTimeout(() => setJustAdded(false), 1150);
+    return () => clearTimeout(t);
+  }, [justAdded]);
+
   const sortedOffers = [...product.offers].sort((a, b) => a.price - b.price);
   const cheapest = sortedOffers[0];
   const avgRating = (
@@ -25,10 +34,31 @@ export default function ProductCard({
     : 0;
   const safeImg = sanitizeImageUrl(product.image);
 
+  const handleQuickAddClick = () => {
+    onQuickAdd(product, cheapest);
+    setJustAdded(true);
+  };
+
   return (
-    <article className="card">
+    <motion.article
+      layout
+      className="card m3-card"
+      initial={{ opacity: 0, y: 24, scale: 0.96 }}
+      whileInView={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.94 }}
+      viewport={{ once: true, amount: 0.14 }}
+      transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+      whileHover={{ y: -6, transition: { type: 'spring', stiffness: 360, damping: 24 } }}
+      whileTap={{ scale: 0.985 }}
+    >
       <div className="card-img-wrap" onClick={() => onOpenDetail(product)}>
-        <img src={safeImg} alt={product.name} loading="lazy" />
+        <motion.img
+          src={safeImg}
+          alt={product.name}
+          loading="lazy"
+          whileHover={{ scale: 1.06 }}
+          transition={{ duration: 0.38, ease: 'easeOut' }}
+        />
         <div className="card-badges-tl">
           {product.mall && (
             <span className="tag tag-green"><ShieldCheck size={10} /> Mall</span>
@@ -42,22 +72,26 @@ export default function ProductCard({
           )}
         </div>
         <div className="card-actions-tr">
-          <button
+          <motion.button
+            whileTap={{ scale: 0.78 }}
+            animate={isWished ? { scale: [1, 1.25, 1] } : { scale: 1 }}
+            transition={{ duration: 0.28 }}
             className={`card-round-btn ${isWished ? 'active' : ''}`}
             onClick={(e) => { e.stopPropagation(); onToggleWishlist(product.id); }}
             title="Simpan ke wishlist"
             aria-label="Wishlist"
           >
             <Heart size={15} fill={isWished ? '#EE4D2D' : 'none'} />
-          </button>
-          <button
+          </motion.button>
+          <motion.button
+            whileTap={{ scale: 0.82 }}
             className={`card-round-btn ${isCompared ? 'compare-on' : ''}`}
             onClick={(e) => { e.stopPropagation(); onToggleCompare(product.id); }}
             title="Bandingkan spesifikasi produk"
             aria-label="Bandingkan"
           >
             <Scale size={14} />
-          </button>
+          </motion.button>
         </div>
       </div>
 
@@ -96,18 +130,25 @@ export default function ProductCard({
         </div>
 
         <div className="card-footer-btns">
-          <button className="btn-outline btn-sm" style={{ flex: 1 }} onClick={() => onOpenDetail(product)}>
-            {product.offers.length > 1 ? 'Bandingkan Toko' : 'Detail'}
-          </button>
-          <button
-            className="btn-primary btn-sm"
-            disabled={stockTotal === 0}
-            onClick={() => onQuickAdd(product, cheapest)}
+          <motion.button
+            whileTap={{ scale: 0.95 }}
+            className="btn-outline btn-sm"
+            style={{ flex: 1 }}
+            onClick={() => onOpenDetail(product)}
           >
-            <ShoppingCart size={13} /> {stockTotal === 0 ? 'Habis' : '+'}
-          </button>
+            {product.offers.length > 1 ? 'Bandingkan Toko' : 'Detail'}
+          </motion.button>
+          <motion.button
+            whileTap={{ scale: 0.92 }}
+            className={`btn-primary btn-sm ${justAdded ? 'btn-feedback-ok' : ''}`}
+            disabled={stockTotal === 0}
+            onClick={handleQuickAddClick}
+          >
+            {justAdded ? <Check size={13} /> : <ShoppingCart size={13} />}
+            {stockTotal === 0 ? 'Habis' : justAdded ? 'Ditambah' : '+'}
+          </motion.button>
         </div>
       </div>
-    </article>
+    </motion.article>
   );
 }
