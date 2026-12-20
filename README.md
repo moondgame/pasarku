@@ -1,16 +1,20 @@
-# React + Vite
+# Pasarku v2
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Marketplace modern berbasis **React + Vite** dengan fitur pengelompokan produk & perbandingan harga antar penjual.
 
-Currently, two official plugins are available:
+## Perbaikan Utama di Versi 2
+- Struktur folder modular (`src/components`, `src/data`, `src/utils`).
+- Pengelompokan produk otomatis: barang yang sama (mis. *iPhone 14 Pro 256GB* dari 3 penjual) tampil dalam 1 kartu dengan label harga termurah.
+- Foto produk nyata & ikon vektor `lucide-react` (menggantikan emoji).
+- Filter lengkap: Kategori, Kondisi (Baru/Bekas), Lokasi, Rentang Harga, Pencarian, dan Urutkan.
+- Fitur **Wishlist**, **Keranjang**, **Form Jual Barang**, dan **Akun/Login** tersimpan di `localStorage`.
+- Favicon khusus Pasarku, meta tag SEO/Open Graph, grid responsif 4→3→2 kolom, dan Footer lengkap.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Cara Menjalankan
+```bash
+npm install
+npm run dev
+```
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Deploy ke Vercel
+Push isi folder ini ke GitHub `moondgame/pasarku`, lalu Vercel akan otomatis build & deploy.
