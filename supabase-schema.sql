@@ -1,142 +1,164 @@
 -- ============================================================
--- QRISku Pro - Skema Database Supabase (PostgreSQL)
--- Jalankan seluruh isi file ini di: Supabase Dashboard > SQL Editor > Run
+-- PASARKU v4 — SKEMA DATABASE SUPABASE + KEAMANAN RLS KETAT
+-- Jalankan seluruh script ini di SQL Editor Supabase
 -- ============================================================
 
--- 1. Tabel Pengaturan Toko & Rekening Bank
-CREATE TABLE IF NOT EXISTS public.store_settings (
-    id                  INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-    merchant_name       TEXT NOT NULL DEFAULT 'QRISku Pro Store',
-    merchant_city       TEXT NOT NULL DEFAULT 'DENPASAR',
-    nmid                TEXT DEFAULT '',
-    static_qris         TEXT DEFAULT '',
-    gateway_mode        TEXT NOT NULL DEFAULT 'demo' CHECK (gateway_mode IN ('demo', 'midtrans', 'xendit')),
-    bank_type           TEXT NOT NULL DEFAULT 'digital' CHECK (bank_type IN ('konvensional', 'digital')),
-    bank_name           TEXT NOT NULL DEFAULT 'SeaBank',
-    bank_account_no     TEXT DEFAULT '',
-    bank_account_holder TEXT DEFAULT '',
-    fee_percent         NUMERIC(5,2) NOT NULL DEFAULT 0.70,
-    receipt_footer      TEXT DEFAULT 'Terima kasih atas kunjungan & pembayaran Anda!',
-    updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+create extension if not exists "pgcrypto";
+
+-- 1. PROFILES (Sinkron dengan auth.users — role tidak bisa dinaikkan user sendiri!)
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  display_name text not null check (char_length(display_name) between 2 and 60),
+  phone text check (phone is null or phone ~ '^(\+62|62|0)8[1-9][0-9]{7,12}$'),
+  role text not null default 'buyer' check (role in ('buyer', 'seller', 'admin')),
+  is_verified boolean not null default false,
+  created_at timestamptz not null default now()
 );
 
--- Seed baris pengaturan default
-INSERT INTO public.store_settings (id, merchant_name, merchant_city, gateway_mode, bank_type, bank_name, fee_percent)
-VALUES (1, 'QRISku Pro Store', 'DENPASAR', 'demo', 'digital', 'SeaBank', 0.70)
-ON CONFLICT (id) DO NOTHING;
+alter table public.profiles enable row level security;
 
--- 2. Tabel Pengguna Aplikasi (Admin & Kasir)
-CREATE TABLE IF NOT EXISTS public.app_users (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    username        TEXT UNIQUE NOT NULL,
-    full_name       TEXT NOT NULL,
-    role            TEXT NOT NULL DEFAULT 'kasir' CHECK (role IN ('admin', 'kasir')),
-    password_hash   TEXT NOT NULL,
-    is_active       BOOLEAN NOT NULL DEFAULT TRUE,
-    last_login_at   TIMESTAMPTZ,
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+create policy "Users view own profile" on public.profiles
+  for select using (auth.uid() = id);
+
+create policy "Users insert own buyer profile" on public.profiles
+  for insert with check (auth.uid() = id and role = 'buyer');
+
+create policy "Users update own safe fields" on public.profiles
+  for update using (auth.uid() = id)
+  with check (auth.uid() = id and role = (select role from public.profiles where id = auth.uid()));
+
+-- 2. PRODUCTS
+create table if not exists public.products (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid references auth.users(id) on delete set null,
+  slug text unique not null,
+  name text not null check (char_length(name) between 3 and 140),
+  category text not null,
+  condition text not null check (condition in ('Baru', 'Bekas')),
+  description text not null default '' check (char_length(description) <= 3000),
+  image_url text not null check (image_url ~ '^https://'),
+  original_price bigint not null default 0 check (original_price >= 0),
+  is_flash_sale boolean not null default false,
+  is_mall boolean not null default false,
+  free_shipping boolean not null default false,
+  cod boolean not null default false,
+  specs jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
 );
 
--- Seed akun default (Password: admin = 'admin123', kasir = 'kasir123')
--- SHA-256('qrisku_v1:' + password)
--- WAJIB segera ganti password melalui Admin Panel setelah login pertama!
-INSERT INTO public.app_users (username, full_name, role, password_hash, is_active)
-VALUES
-    ('admin', 'Administrator Utama', 'admin', '53887a7217de99f581ef81348dd207088b09e59f7d5167687e8acb2d18d59d82', TRUE),
-    ('kasir', 'Kasir 1', 'kasir', 'ab8a55ac269f5c0348f046369f528c99e6020f2d9655c55e7ef485f349ce6869', TRUE)
-ON CONFLICT (username) DO NOTHING;
+alter table public.products enable row level security;
 
--- 3. Tabel Transaksi QRIS
-CREATE TABLE IF NOT EXISTS public.transactions (
-    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    order_id            TEXT UNIQUE NOT NULL,
-    amount              BIGINT NOT NULL CHECK (amount > 0),
-    fee_amount          BIGINT NOT NULL DEFAULT 0,
-    net_amount          BIGINT NOT NULL DEFAULT 0,
-    customer_name       TEXT DEFAULT '',
-    notes               TEXT DEFAULT '',
-    items               JSONB NOT NULL DEFAULT '[]'::jsonb,
-    payment_method      TEXT NOT NULL DEFAULT 'QRIS',
-    gateway_provider    TEXT NOT NULL DEFAULT 'demo',
-    gateway_ref         TEXT DEFAULT '',
-    qr_string           TEXT DEFAULT '',
-    qr_image_url        TEXT DEFAULT '',
-    status              TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'expired', 'failed', 'refunded')),
-    cashier_username    TEXT DEFAULT 'kasir',
-    bank_target         TEXT DEFAULT '',
-    paid_at             TIMESTAMPTZ,
-    expires_at          TIMESTAMPTZ,
-    raw_webhook         JSONB,
-    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+create policy "Public read products" on public.products for select using (true);
+create policy "Auth insert own products" on public.products
+  for insert with check (auth.uid() = owner_id);
+create policy "Owner update own products" on public.products
+  for update using (auth.uid() = owner_id);
+create policy "Owner delete own products" on public.products
+  for delete using (auth.uid() = owner_id);
+
+-- 3. OFFERS (Multi-penjual per produk)
+create table if not exists public.offers (
+  id uuid primary key default gen_random_uuid(),
+  product_id uuid not null references public.products(id) on delete cascade,
+  seller_id uuid not null references auth.users(id) on delete cascade,
+  seller_name text not null check (char_length(seller_name) between 2 and 60),
+  city text not null,
+  price bigint not null check (price > 0 and price <= 1000000000),
+  stock integer not null default 0 check (stock >= 0),
+  rating numeric(2,1) not null default 5.0 check (rating between 1.0 and 5.0),
+  sold integer not null default 0 check (sold >= 0),
+  created_at timestamptz not null default now()
 );
 
-CREATE INDEX IF NOT EXISTS idx_transactions_order_id ON public.transactions (order_id);
-CREATE INDEX IF NOT EXISTS idx_transactions_status ON public.transactions (status);
-CREATE INDEX IF NOT EXISTS idx_transactions_created_at ON public.transactions (created_at DESC);
+alter table public.offers enable row level security;
 
--- 4. Tabel Audit Log Admin & Webhook
-CREATE TABLE IF NOT EXISTS public.audit_logs (
-    id          BIGSERIAL PRIMARY KEY,
-    actor       TEXT NOT NULL DEFAULT 'system',
-    action      TEXT NOT NULL,
-    details     TEXT DEFAULT '',
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+create policy "Public read offers" on public.offers for select using (true);
+create policy "Seller manage own offers" on public.offers
+  for all using (auth.uid() = seller_id) with check (auth.uid() = seller_id);
+
+-- 4. ORDERS (HANYA server/service_role yang boleh ubah status pembayaran!)
+create table if not exists public.orders (
+  id text primary key,
+  buyer_id uuid not null references auth.users(id) on delete restrict,
+  subtotal bigint not null check (subtotal >= 0),
+  shipping_cost bigint not null check (shipping_cost >= 0),
+  insurance_fee bigint not null default 0 check (insurance_fee >= 0),
+  discount_amount bigint not null default 0 check (discount_amount >= 0),
+  total bigint not null check (total >= 0),
+  shipping_method text not null,
+  payment_method text not null check (payment_method in ('qris', 'va', 'cod', 'card')),
+  status text not null default 'Menunggu Pembayaran' check (status in (
+    'Menunggu Pembayaran', 'Diproses Penjual', 'Diproses Penjual (COD)',
+    'Dikirim', 'Selesai', 'Dibatalkan', 'Pengajuan Retur'
+  )),
+  tracking_number text,
+  address text not null,
+  phone text not null,
+  idempotency_key text unique,
+  created_at timestamptz not null default now()
 );
 
-CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON public.audit_logs (created_at DESC);
+alter table public.orders enable row level security;
 
--- 5. Trigger otomatis untuk kolom updated_at
-CREATE OR REPLACE FUNCTION public.set_updated_at()
-RETURNS TRIGGER AS $$
-BEGIN
-    NEW.updated_at = NOW();
-    RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
+create policy "Buyers read own orders" on public.orders
+  for select using (auth.uid() = buyer_id);
+-- Tidak ada policy INSERT/UPDATE langsung dari anon/authenticated agar total & status tidak bisa dipalsukan dari browser!
+-- Semua pembuatan/pembayaran order wajib melalui Serverless API menggunakan SERVICE_ROLE_KEY.
 
-DROP TRIGGER IF EXISTS trg_store_settings_updated_at ON public.store_settings;
-CREATE TRIGGER trg_store_settings_updated_at
-    BEFORE UPDATE ON public.store_settings
-    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+-- 5. ORDER ITEMS
+create table if not exists public.order_items (
+  id uuid primary key default gen_random_uuid(),
+  order_id text not null references public.orders(id) on delete cascade,
+  offer_id uuid references public.offers(id) on delete set null,
+  product_name text not null,
+  variant text not null default 'Standar',
+  unit_price bigint not null check (unit_price > 0),
+  qty integer not null check (qty > 0 and qty <= 50)
+);
 
-DROP TRIGGER IF EXISTS trg_transactions_updated_at ON public.transactions;
-CREATE TRIGGER trg_transactions_updated_at
-    BEFORE UPDATE ON public.transactions
-    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+alter table public.order_items enable row level security;
 
--- 6. Row Level Security (RLS)
-ALTER TABLE public.store_settings ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.app_users ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.transactions ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
+create policy "Buyers read own order items" on public.order_items
+  for select using (
+    exists (select 1 from public.orders o where o.id = order_id and o.buyer_id = auth.uid())
+  );
 
--- Catatan Keamanan Penting:
--- Policy di bawah ini memudahkan sinkronisasi awal frontend (anon key) saat testing/setup.
--- Sebelum dipakai untuk produksi publik dengan banyak cabang/pelanggan, sangat disarankan
--- memindahkan autentikasi ke Supabase Auth dan membatasi policy hanya untuk role 'authenticated'
--- serta menggunakan service_role key khusus di backend Vercel (/api/*).
+-- 6. REVIEWS
+create table if not exists public.reviews (
+  id uuid primary key default gen_random_uuid(),
+  product_id uuid not null references public.products(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  author_name text not null check (char_length(author_name) between 2 and 60),
+  rating integer not null check (rating between 1 and 5),
+  comment text not null check (char_length(comment) between 3 and 1000),
+  created_at timestamptz not null default now()
+);
 
-DROP POLICY IF EXISTS "allow_anon_store_settings" ON public.store_settings;
-CREATE POLICY "allow_anon_store_settings" ON public.store_settings
-    FOR ALL USING (true) WITH CHECK (true);
+alter table public.reviews enable row level security;
 
-DROP POLICY IF EXISTS "allow_anon_app_users" ON public.app_users;
-CREATE POLICY "allow_anon_app_users" ON public.app_users
-    FOR ALL USING (true) WITH CHECK (true);
+create policy "Public read reviews" on public.reviews for select using (true);
+create policy "Auth insert own review" on public.reviews
+  for insert with check (auth.uid() = user_id);
+create policy "Owner delete own review" on public.reviews
+  for delete using (auth.uid() = user_id);
 
-DROP POLICY IF EXISTS "allow_anon_transactions" ON public.transactions;
-CREATE POLICY "allow_anon_transactions" ON public.transactions
-    FOR ALL USING (true) WITH CHECK (true);
+-- 7. AUDIT LOGS (Append-only untuk investigasi keamanan)
+create table if not exists public.audit_logs (
+  id bigserial primary key,
+  actor_id uuid references auth.users(id) on delete set null,
+  event_type text not null,
+  details jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
 
-DROP POLICY IF EXISTS "allow_anon_audit_logs" ON public.audit_logs;
-CREATE POLICY "allow_anon_audit_logs" ON public.audit_logs
-    FOR ALL USING (true) WITH CHECK (true);
+alter table public.audit_logs enable row level security;
+create policy "Admin read audit logs" on public.audit_logs
+  for select using (
+    exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin')
+  );
 
--- Aktifkan Realtime (opsional) untuk update status transaksi otomatis di dashboard
-DO $$
-BEGIN
-    ALTER PUBLICATION supabase_realtime ADD TABLE public.transactions;
-EXCEPTION
-    WHEN duplicate_object THEN NULL;
-END $$;
+-- 8. INDEX PERFORMA
+create index if not exists idx_products_category on public.products(category);
+create index if not exists idx_offers_product_price on public.offers(product_id, price);
+create index if not exists idx_orders_buyer_created on public.orders(buyer_id, created_at desc);
+create index if not exists idx_reviews_product on public.reviews(product_id, created_at desc);
